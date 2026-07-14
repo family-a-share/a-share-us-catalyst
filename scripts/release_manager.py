@@ -203,7 +203,14 @@ def _run(args, cwd=None, **kwargs):
     return subprocess.run(args, cwd=cwd, check=True, text=True, **kwargs)
 
 
-def build_release(candidate: Path, release: Path, root: Path, python_env: dict) -> None:
+def prepare_candidate_environment(candidate: Path) -> None:
+    _run(["python3", "-m", "venv", ".venv"], cwd=candidate)
+    pip = str(candidate / ".venv/bin/pip")
+    _run([pip, "install", "-r", "requirements.txt"], cwd=candidate)
+    _run([pip, "install", "pytest"], cwd=candidate)
+
+
+def build_release(candidate: Path, release: Path, root: Path) -> None:
     if release.exists():
         if not (release / ".verified").is_file():
             raise RuntimeError("existing release is incomplete")
@@ -217,7 +224,6 @@ def build_release(candidate: Path, release: Path, root: Path, python_env: dict) 
         (staging / ".cache").symlink_to(root / "shared" / "cache")
         _run(["python3", "-m", "venv", ".venv"], cwd=staging)
         _run([str(staging / ".venv/bin/pip"), "install", "-r", "requirements.txt"], cwd=staging)
-        _run([str(staging / ".venv/bin/python"), "-m", "pytest", "-q"], cwd=staging, env=python_env)
         (staging / ".verified").write_text("ok\n", encoding="utf-8")
         os.replace(staging, release)
     finally:
@@ -243,8 +249,7 @@ def update(source: Path, root: Path, automation_ref: str) -> None:
     try:
         _run(["git", "rebase", upstream], cwd=candidate)
         sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=candidate, text=True).strip()
-        _run(["python3", "-m", "venv", ".venv"], cwd=candidate)
-        _run([str(candidate / ".venv/bin/pip"), "install", "-r", "requirements.txt"], cwd=candidate)
+        prepare_candidate_environment(candidate)
         python_env = dict(os.environ, PYTHONPATH="src")
         _run([str(candidate / ".venv/bin/python"), "-m", "pytest", "-q"], cwd=candidate, env=python_env)
         env = dict(os.environ, RUNNER_UNDER_TEST=str(candidate / "scripts/run_server_report.sh"))
@@ -260,7 +265,7 @@ def update(source: Path, root: Path, automation_ref: str) -> None:
             f"candidate={sha}\n测试：pytest、runner、sample 均通过。\n变更：\n{diff}\n节选：\n{excerpt}"
         )
         release = root / "releases" / sha
-        build_release(candidate, release, root, python_env)
+        build_release(candidate, release, root)
         activate(root, release)
     finally:
         _run(["git", "worktree", "remove", "--force", str(candidate)], cwd=source)

@@ -157,10 +157,31 @@ class ReleaseStateTests(unittest.TestCase):
         final = self.root / "releases" / "abc"
 
         with self.assertRaises(RuntimeError):
-            release_manager.build_release(candidate, final, self.root, {})
+            release_manager.build_release(candidate, final, self.root)
 
         self.assertFalse(final.exists())
         self.assertFalse(any((self.root / "releases").iterdir()))
+
+    @mock.patch.object(release_manager, "_run")
+    def test_candidate_environment_installs_pytest_explicitly(self, run):
+        candidate = self.root / "candidate"
+        candidate.mkdir()
+        release_manager.prepare_candidate_environment(candidate)
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertTrue(any(command[-1] == "pytest" for command in commands))
+
+    @mock.patch.object(release_manager, "_run")
+    def test_runtime_release_does_not_install_or_run_pytest(self, run):
+        candidate = self.root / "candidate"
+        candidate.mkdir()
+        (candidate / "requirements.txt").write_text("")
+        final = self.root / "releases" / "runtime"
+
+        release_manager.build_release(candidate, final, self.root)
+
+        commands = [" ".join(call.args[0]) for call in run.call_args_list]
+        self.assertFalse(any("pytest" in command for command in commands))
+        self.assertTrue((final / ".verified").is_file())
 
 
 if __name__ == "__main__":
